@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>شيف جيمناي - الإصدار الاحترافي</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700&family=Amiri:wght@400;700&display=swap" rel="stylesheet">
+    
+    <style>
+        /* شاشة العرض العادية */
+        body {
+            font-family: 'Tajawal', sans-serif;
+            background-color: #f9fafb;
+            color: #1f2937;
+        }
+
+        /* تنسيقات الطباعة الاحترافية (Native Print) */
+        @media print {
+            @page {
+                size: A4;
+                margin: 1.5cm;
+            }
+            body {
+                background: white;
+                font-family: 'Amiri', serif; /* خط مناسب للطباعة والقراءة */
+                color: black;
+            }
+            /* إخفاء كل عناصر الواجهة */
+            .no-print, header, #inputSection, #favoritesModal, #apiKeySection, #printBtn, #favBtn, #generateBtn {
+                display: none !important;
+            }
+            /* إظهار وتنسيق بطاقة الوصفة */
+            #recipeResult {
+                display: block !important;
+                position: static;
+                box-shadow: none;
+                border: none;
+                margin: 0;
+                padding: 0;
+            }
+            /* ضمان طباعة الخلفيات والألوان */
+            * {
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+            /* منع قص النصوص والصور */
+            .break-inside-avoid {
+                page-break-inside: avoid;
+            }
+            h1, h2, h3 {
+                page-break-after: avoid;
+            }
+            img {
+                max-width: 100% !important;
+                height: auto !important;
+                border-radius: 8px; /* تقليل التدوير للطباعة */
+            }
+        }
+
+        .loading-spinner {
+            border: 3px solid rgba(255,255,255,0.3);
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            border-left-color: #ffffff;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="min-h-screen pb-12">
+
+    <!-- Header -->
+    <header class="bg-white/90 backdrop-blur shadow-sm p-4 sticky top-0 z-50 border-b border-gray-100">
+        <div class="max-w-4xl mx-auto flex justify-between items-center">
+            <h1 class="text-2xl font-bold text-red-600 flex items-center gap-2">
+                <span class="text-3xl">👨‍🍳</span> شيف جيمناي <span class="text-xs bg-red-100 text-red-600 px-2 py-1 rounded-full">Pro</span>
+            </h1>
+            <div class="flex gap-2">
+                <button onclick="toggleFavorites()" class="hover:bg-gray-100 px-4 py-2 rounded-lg text-sm font-medium transition flex items-center gap-2">
+                    ❤️ وصفاتي
+                </button>
+                <button onclick="toggleSettings()" class="p-2 hover:bg-gray-100 rounded-full transition text-gray-600">
+                    ⚙️
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-4xl mx-auto px-4 mt-8">
+        
+        <!-- Favorites Modal -->
+        <div id="favoritesModal" class="hidden fixed inset-0 bg-black/60 z-[60] backdrop-blur-sm flex items-center justify-center p-4">
+            <div class="bg-white rounded-2xl w-full max-w-lg max-h-[80vh] flex flex-col shadow-2xl">
+                <div class="p-5 border-b flex justify-between items-center bg-gray-50 rounded-t-2xl">
+                    <h2 class="text-lg font-bold text-gray-800">الوصفات المحفوظة</h2>
+                    <button onclick="toggleFavorites()" class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-200">✕</button>
+                </div>
+                <div id="favoritesList" class="p-4 overflow-y-auto flex-1 space-y-2"></div>
+            </div>
+        </div>
+
+        <!-- API Key Setup -->
+        <div id="apiKeySection" class="bg-white p-6 rounded-2xl shadow-sm border border-red-100 mb-8 hidden">
+            <h2 class="text-lg font-bold mb-2">إعداد المفتاح</h2>
+            <p class="text-gray-500 text-sm mb-4">يتم تخزين المفتاح محلياً على جهازك فقط.</p>
+            <div class="flex gap-2">
+                <input type="password" id="apiKeyInput" placeholder="Google Gemini API Key" class="flex-1 border p-3 rounded-xl outline-none focus:ring-2 ring-red-500/20 bg-gray-50">
+                <button onclick="saveApiKey()" class="bg-black text-white px-6 rounded-xl font-medium hover:bg-gray-800 transition">حفظ</button>
+            </div>
+        </div>
+
+        <!-- Recipe Input Section -->
+        <div id="inputSection" class="bg-white p-6 md:p-8 rounded-3xl shadow-lg border border-gray-100 mb-10 transition-all">
+            <h2 class="text-2xl font-bold mb-6 text-gray-800">ماذا ستطبخ اليوم؟</h2>
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
+                <div class="md:col-span-8">
+                    <label class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">اسم الطبق</label>
+                    <input type="text" id="dishName" placeholder="مثلاً: منسف أردني، سوشي، كبسة..." class="w-full border-2 border-gray-100 p-4 rounded-xl outline-none focus:border-red-500 transition bg-gray-50 focus:bg-white">
+                </div>
+                <div class="md:col-span-4">
+                    <label class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">عدد الأشخاص</label>
+                    <div class="flex gap-2">
+                        <select id="servingsSelect" onchange="handleServingsChange(this.value)" class="w-full border-2 border-gray-100 p-4 rounded-xl outline-none focus:border-red-500 transition bg-gray-50 focus:bg-white appearance-none">
+                            <option value="1">شخص واحد</option>
+                            <option value="2">شخصين</option>
+                            <option value="4" selected>4 أشخاص</option>
+                            <option value="6">6 أشخاص</option>
+                            <option value="custom">رقم مخصص</option>
+                        </select>
+                        <input type="number" id="customServings" placeholder="#" class="hidden w-20 border-2 border-gray-100 p-4 rounded-xl outline-none focus:border-red-500 text-center">
+                    </div>
+                </div>
+            </div>
+            
+            <button id="generateBtn" onclick="startCooking()" class="w-full mt-6 bg-red-600 hover:bg-red-700 text-white font-bold py-4 rounded-xl transition-all shadow-lg shadow-red-500/30 flex justify-center items-center gap-3 active:scale-[0.99]">
+                <span>ابتكر الوصفة</span>
+                <div id="btnLoader" class="loading-spinner hidden"></div>
+            </button>
+        </div>
+
+        <!-- Result Display -->
+        <div id="recipeResult" class="hidden bg-white rounded-3xl overflow-hidden shadow-xl border border-gray-200">
+            <!-- Image Header -->
+            <div class="relative h-[400px] bg-gray-100 group break-inside-avoid">
+                <img id="recipeImage" class="w-full h-full object-cover transition duration-700" src="" alt="Dish Image">
+                <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent flex flex-col justify-end p-8 no-print">
+                    <div class="flex justify-between items-end">
+                        <h1 id="resTitle" class="text-4xl font-bold text-white mb-2 shadow-sm"></h1>
+                        <button id="favBtn" onclick="toggleFavoriteCurrent()" class="bg-white/20 backdrop-blur hover:bg-white/30 p-3 rounded-full text-2xl transition">🤍</button>
+                    </div>
+                    <p id="resServings" class="text-gray-300 font-medium"></p>
+                </div>
+                <!-- Print Only Header -->
+                <div class="hidden p-4 border-b">
+                    <h1 id="printTitle" class="text-4xl font-bold text-black mb-2"></h1>
+                    <p id="printServings" class="text-gray-600"></p>
+                </div>
+            </div>
+
+            <!-- Content Grid -->
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-8 p-8 md:p-10">
+                <!-- Sidebar -->
+                <div class="md:col-span-4 space-y-8 break-inside-avoid">
+                    <div class="bg-red-50 p-6 rounded-2xl border border-red-100">
+                        <h3 class="text-xl font-bold text-red-800 mb-4 flex items-center gap-2">
+                            🛒 المقادير
+                        </h3>
+                        <ul id="resIngredients" class="space-y-3 text-gray-700 leading-relaxed"></ul>
+                    </div>
+                    
+                    <div class="bg-gray-900 text-white p-6 rounded-2xl print:bg-gray-100 print:text-black print:border">
+                        <h3 class="text-sm font-bold uppercase tracking-widest text-gray-400 mb-4 border-b border-gray-700 pb-2 print:text-gray-600 print:border-gray-300">حقائق غذائية</h3>
+                        <div class="space-y-3">
+                            <div class="flex justify-between"><span>بروتين</span><strong id="nutProtein"></strong></div>
+                            <div class="flex justify-between"><span>كربوهيدرات</span><strong id="nutCarbs"></strong></div>
+                            <div class="flex justify-between"><span>دهون</span><strong id="nutFat"></strong></div>
+                        </div>
+                    </div>
+
+                    <button id="printBtnReal" onclick="window.print()" class="w-full bg-gray-800 text-white py-3 rounded-xl font-bold hover:bg-black transition no-print flex items-center justify-center gap-2">
+                        🖨️ طباعة الوصفة (PDF)
+                    </button>
+                </div>
+
+                <!-- Main Content -->
+                <div class="md:col-span-8 space-y-8">
+                    <div class="break-inside-avoid">
+                        <h3 class="text-2xl font-bold text-gray-800 mb-6 border-b pb-2">طريقة التحضير</h3>
+                        <div id="resSteps" class="space-y-6 text-lg text-gray-700 leading-8"></div>
+                    </div>
+
+                    <div class="bg-amber-50 p-6 rounded-2xl border-r-4 border-amber-400 break-inside-avoid">
+                        <h3 class="text-lg font-bold text-amber-900 mb-2">💡 سر الشيف</h3>
+                        <p id="resSecret" class="text-amber-800 italic"></p>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="text-center p-4 text-gray-400 text-xs border-t bg-gray-50 hidden print:block">
+                تم إنشاء هذه الوصفة بواسطة الذكاء الاصطناعي عبر تطبيق شيف جيمناي
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // --- State Management ---
+        let apiKey = localStorage.getItem('gemini_api_key') || "";
+        let favorites = JSON.parse(localStorage.getItem('gemini_favorites_v2') || "[]");
+        let currentRecipe = null;
+        let cache = JSON.parse(sessionStorage.getItem('recipe_cache') || "{}");
+
+        // --- Initialization ---
+        window.onload = () => {
+            if (!apiKey) document.getElementById('apiKeySection').classList.remove('hidden');
+            renderFavorites();
+        };
+
+        // --- UI Handlers ---
+        function saveApiKey() {
+            const val = document.getElementById('apiKeyInput').value.trim();
+            if (val) {
+                apiKey = val;
+                localStorage.setItem('gemini_api_key', val);
+                document.getElementById('apiKeySection').classList.add('hidden');
+            }
+        }
+        function toggleSettings() { document.getElementById('apiKeySection').classList.toggle('hidden'); }
+        function toggleFavorites() { document.getElementById('favoritesModal').classList.toggle('hidden'); }
+        function handleServingsChange(val) { document.getElementById('customServings').classList.toggle('hidden', val !== 'custom'); }
+
+        // --- Core Logic ---
+        async function startCooking() {
+            const dish = document.getElementById('dishName').value.trim();
+            const servSelect = document.getElementById('servingsSelect').value;
+            const servings = servSelect === 'custom' ? document.getElementById('customServings').value : servSelect;
+
+            if (!apiKey || !dish || !servings) return alert("الرجاء إكمال البيانات والمفتاح");
+
+            // Cache Check (Client-side optimization)
+            const cacheKey = `${dish}_${servings}`;
+            if (cache[cacheKey]) {
+                console.log("Serving from cache");
+                currentRecipe = cache[cacheKey];
+                displayRecipe(currentRecipe);
+                return;
+            }
+
+            setLoading(true);
+
+            try {
+                // 1. Single text call to get Recipe + Visual Prompt (Parallel logic optimization)
+                const recipeData = await fetchRecipeWithVisualPrompt(dish, servings);
+                
+                // 2. Image generation using the Model's own understanding from step 1
+                let imageData = null;
+                try {
+                    imageData = await generateImageWithTimeout(recipeData.visual_prompt);
+                } catch (imgErr) {
+                    console.warn("Image generation skipped/failed:", imgErr);
+                    // Robust Internal Fallback: Generate SVG instead of relying on external URL
+                    imageData = getFallbackImage(dish);
+                }
+
+                currentRecipe = { ...recipeData, dishName: dish, servings, imageData };
+                
+                // Save to cache
+                cache[cacheKey] = currentRecipe;
+                sessionStorage.setItem('recipe_cache', JSON.stringify(cache));
+
+                displayRecipe(currentRecipe);
+
+            } catch (error) {
+                console.error(error);
+                alert("عذراً، حدث خطأ أثناء الاتصال بالخادم. يرجى التأكد من المفتاح.");
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        // --- Helper: Generate Internal SVG Fallback ---
+        function getFallbackImage(text) {
+            // Creates a colored card with the dish name as an SVG
+            // This guarantees no 404s or broken images
+            const svg = `
+            <svg width="800" height="600" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                    <linearGradient id="grad1" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" style="stop-color:#fecaca;stop-opacity:1" />
+                        <stop offset="100%" style="stop-color:#f87171;stop-opacity:1" />
+                    </linearGradient>
+                </defs>
+                <rect width="100%" height="100%" fill="url(#grad1)"/>
+                <text x="50%" y="45%" font-family="sans-serif" font-weight="bold" font-size="48" fill="#7f1d1d" text-anchor="middle" dy=".3em">${text}</text>
+                <text x="50%" y="60%" font-family="sans-serif" font-size="24" fill="#991b1b" text-anchor="middle" dy=".3em">صورة توضيحية</text>
+            </svg>`;
+            return `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
+        }
+
+        // --- API Interactions ---
+        async function fetchRecipeWithVisualPrompt(dish, servings) {
+            // We ask for the visual_prompt INSIDE this call to save a round-trip
+            const systemPrompt = `
+            You are a Michelin Star Chef. Create a recipe for "${dish}" for ${servings} people.
+            IMPORTANT: The output content (ingredients, steps, secret, nutrition) MUST be in ARABIC language.
+            The "visual_prompt" should remain in English for the image generator.
+
+            Response MUST be valid JSON with this exact structure:
+            {
+                "ingredients": ["مكون 1", "مكون 2"],
+                "steps": ["خطوة 1", "خطوة 2"],
+                "secret": "نصيحة الشيف",
+                "nutrition": { "protein": "XXg", "carbs": "XXg", "fat": "XXg" },
+                "visual_prompt": "A short, highly descriptive prompt for an AI image generator describing exactly how this specific dish looks (e.g. 'Kabsa rice platter with roasted chicken on top, garnished with nuts, golden lighting'). Ensure NO contradictions with ingredients."
+            }
+            Output ONLY JSON.
+            `;
+
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 15000); // 15s Timeout
+
+            try {
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    signal: controller.signal,
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text: `Create recipe for: ${dish}` }] }],
+                        systemInstruction: { parts: [{ text: systemPrompt }] },
+                        generationConfig: { responseMimeType: "application/json" }
+                    })
+                });
+                clearTimeout(timeoutId);
+                const data = await response.json();
+                return JSON.parse(data.candidates[0].content.parts[0].text);
+            } catch (e) {
+                clearTimeout(timeoutId);
+                throw e;
+            }
+        }
+
+        async function generateImageWithTimeout(prompt) {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 12000); // 12s Timeout for image
+
+            try {
+                // Switch to Imagen 4.0 as per standard instructions for better reliability
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/imagen-4.0-generate-001:predict?key=${apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    signal: controller.signal,
+                    body: JSON.stringify({
+                        instances: [{ prompt: `Professional food photography of ${prompt}, award winning, 8k, soft lighting.` }],
+                        parameters: { sampleCount: 1 }
+                    })
+                });
+                
+                clearTimeout(timeoutId);
+
+                if (!response.ok) {
+                    throw new Error(`API Error: ${response.status} ${response.statusText}`);
+                }
+
+                const data = await response.json();
+                // Imagen returns base64 in predictions[0].bytesBase64Encoded
+                const base64 = data.predictions?.[0]?.bytesBase64Encoded;
+                if (!base64) throw new Error("No image data");
+                return `data:image/png;base64,${base64}`;
+            } catch (e) {
+                clearTimeout(timeoutId);
+                throw e;
+            }
+        }
+
+        // --- Rendering ---
+        function displayRecipe(r) {
+            // Headers
+            document.getElementById('resTitle').innerText = r.dishName;
+            document.getElementById('printTitle').innerText = r.dishName;
+            document.getElementById('resServings').innerText = `وجبة لـ ${r.servings} أشخاص`;
+            document.getElementById('printServings').innerText = `وجبة لـ ${r.servings} أشخاص`;
+            
+            // Image
+            const imgEl = document.getElementById('recipeImage');
+            imgEl.src = r.imageData;
+            // Stronger error handler: if the src is invalid/broken, fallback to SVG immediately
+            imgEl.onerror = function() { 
+                this.onerror = null; // Prevent infinite loop
+                this.src = getFallbackImage(r.dishName); 
+            };
+
+            // Lists
+            document.getElementById('resIngredients').innerHTML = r.ingredients.map(i => `<li class="flex items-start gap-2"><span class="text-red-500 font-bold">•</span> <span>${i}</span></li>`).join('');
+            document.getElementById('resSteps').innerHTML = r.steps.map((s, i) => `<div class="break-inside-avoid mb-4"><span class="font-bold text-red-600 ml-2">${i+1}.</span>${s}</div>`).join('');
+            
+            // Extras
+            document.getElementById('resSecret').innerText = r.secret;
+            document.getElementById('nutProtein').innerText = r.nutrition.protein;
+            document.getElementById('nutCarbs').innerText = r.nutrition.carbs;
+            document.getElementById('nutFat').innerText = r.nutrition.fat;
+
+            // Update UI State
+            updateFavBtn();
+            const resultSection = document.getElementById('recipeResult');
+            resultSection.classList.remove('hidden');
+            resultSection.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function setLoading(isLoading) {
+            const btn = document.getElementById('generateBtn');
+            const loader = document.getElementById('btnLoader');
+            const text = btn.querySelector('span');
+            
+            btn.disabled = isLoading;
+            if (isLoading) {
+                loader.classList.remove('hidden');
+                text.innerText = "جاري التحضير...";
+                btn.classList.add('opacity-75');
+            } else {
+                loader.classList.add('hidden');
+                text.innerText = "ابتكر الوصفة";
+                btn.classList.remove('opacity-75');
+            }
+        }
+
+        // --- Favorites Logic (localStorage) ---
+        function toggleFavoriteCurrent() {
+            if (!currentRecipe) return;
+            const index = favorites.findIndex(f => f.dishName === currentRecipe.dishName);
+            if (index > -1) favorites.splice(index, 1);
+            else favorites.push(currentRecipe); // Warning: storing base64 images limits space (approx 5mb total).
+            
+            // Limit stored favorites size if needed, or implement image compression logic here
+            try {
+                localStorage.setItem('gemini_favorites_v2', JSON.stringify(favorites));
+                updateFavBtn();
+                renderFavorites();
+            } catch (e) {
+                alert("الذاكرة ممتلئة! احذف بعض الوصفات القديمة.");
+            }
+        }
+
+        function updateFavBtn() {
+            const isFav = favorites.some(f => f.dishName === currentRecipe?.dishName);
+            document.getElementById('favBtn').innerText = isFav ? "❤️" : "🤍";
+        }
+
+        function renderFavorites() {
+            const list = document.getElementById('favoritesList');
+            if (favorites.length === 0) {
+                list.innerHTML = `<p class="text-center text-gray-400 py-8">لا توجد وصفات محفوظة</p>`;
+                return;
+            }
+            list.innerHTML = favorites.map((f, i) => `
+                <div class="flex items-center gap-3 p-2 hover:bg-gray-50 rounded-xl cursor-pointer transition border border-transparent hover:border-gray-100" onclick="loadFavorite(${i})">
+                    <img src="${f.imageData}" class="w-12 h-12 rounded-lg object-cover bg-gray-200" onerror="this.src='${getFallbackImage(f.dishName)}'">
+                    <div class="flex-1 min-w-0">
+                        <h4 class="font-bold text-gray-800 truncate text-sm">${f.dishName}</h4>
+                        <span class="text-xs text-gray-500">${f.servings} أشخاص</span>
+                    </div>
+                    <button onclick="event.stopPropagation(); deleteFavorite(${i})" class="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-full transition">✕</button>
+                </div>
+            `).join('');
+        }
+
+        function loadFavorite(i) {
+            currentRecipe = favorites[i];
+            displayRecipe(currentRecipe);
+            toggleFavorites();
+        }
+
+        function deleteFavorite(i) {
+            favorites.splice(i, 1);
+            localStorage.setItem('gemini_favorites_v2', JSON.stringify(favorites));
+            renderFavorites();
+            if (currentRecipe?.dishName === favorites[i]?.dishName) updateFavBtn();
+        }
+    </script>
+</body>
+</html>
